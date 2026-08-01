@@ -1,0 +1,11 @@
+{
+  "manifest_version": 3,
+  "name": "Work Skyline",
+  "version": "1.0.0",
+  "description": "Visualize your browsing history as a 3D city skyline.",
+  "permissions": ["history"],
+  "action": {
+    "default_popup": "index.html",
+    "default_title": "Work Skyline"
+  }
+}

@@ -1,0 +1,56 @@
+@import "tailwindcss";
+
+html, body, #root {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  background: #05060a;
+  color: #e5e7eb;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+}
+
+* { box-sizing: border-box; }
+
+/* Custom scrollbar for any overflow */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-thumb { background: rgba(139, 92, 246, 0.4); border-radius: 3px; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* Neon glow text */
+.glow-cyan { text-shadow: 0 0 8px rgba(34, 211, 238, 0.7), 0 0 20px rgba(34, 211, 238, 0.35); }
+.glow-pink { text-shadow: 0 0 8px rgba(236, 72, 153, 0.7), 0 0 20px rgba(236, 72, 153, 0.35); }
+
+@keyframes pulse-ring {
+  0% { transform: scale(0.95); opacity: 0.8; }
+  50% { transform: scale(1.05); opacity: 0.4; }
+  100% { transform: scale(0.95); opacity: 0.8; }
+}
+.pulse-ring { animation: pulse-ring 2.5s ease-in-out infinite; }
+
+@keyframes fade-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+.fade-in { animation: fade-in 0.25s ease-out; }
+
+/* Logo: light sweep across the tile */
+@keyframes logo-sweep {
+  0%   { transform: translateX(-130%); }
+  55%, 100% { transform: translateX(130%); }
+}
+.logo-sweep {
+  background: linear-gradient(115deg, transparent 35%, rgba(255,255,255,0.55) 50%, transparent 65%);
+  transform: translateX(-130%);
+  animation: logo-sweep 5s ease-in-out infinite;
+}
+
+/* Logo: twinkling windows */
+@keyframes logo-win {
+  0%, 100% { opacity: 0.2; }
+  50%      { opacity: 1; }
+}
+.logo-win { animation: logo-win 2.6s ease-in-out infinite; }
+.logo-win-1 { animation-delay: 0s; }
+.logo-win-2 { animation-delay: 0.7s; }
+.logo-win-3 { animation-delay: 1.4s; }
