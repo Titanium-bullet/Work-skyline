@@ -1,5 +1,5 @@
-import { useMemo, useRef, useState } from "react";
-import { useFrame } from "@react-three/fiber";
+import { useLayoutEffect, useRef, useState } from "react";
+import { useFrame, useThree } from "@react-three/fiber";
 import * as THREE from "three";
 import type { SiteData } from "../data/mockData";
 import { CATEGORY_META } from "../data/mockData";
@@ -20,6 +20,11 @@ function hashStr(s: string) {
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 16777619); }
   return h >>> 0;
 }
+
+/** How much brighter a tower's emissive materials get while hovered. */
+const HOVER_EMISSIVE_GAIN = 2.4;
+/** Opacity of towers that are filtered out or not the selected one. */
+const DIM_OPACITY = 0.3;
 
 // ── Window texture generation ─────────────────────────────────────
 function makeWindowTexture(
@@ -74,6 +79,26 @@ function makeWindowTexture(
   return tex;
 }
 
+// Window textures are deterministic per seed, so bake each one once per
+// document instead of on every (re)mount — textures handed to a material as a
+// prop are not disposed by the renderer, so re-baking them leaked GPU memory.
+const textureCache = new Map<string, THREE.CanvasTexture>();
+function windowTexture(
+  seed: string,
+  baseColor: string,
+  windowColor: string,
+  accentColor: string,
+  density = 0.62,
+): THREE.CanvasTexture {
+  const key = `${seed}|${baseColor}|${windowColor}|${accentColor}|${density}`;
+  let tex = textureCache.get(key);
+  if (!tex) {
+    tex = makeWindowTexture(seed, baseColor, windowColor, accentColor, density);
+    textureCache.set(key, tex);
+  }
+  return tex;
+}
+
 // ── Building component ────────────────────────────────────────────
 interface BuildingProps {
   site: SiteData;
@@ -89,33 +114,51 @@ export default function Building({ site, position, height, onHover, onClick, dim
   const style = site.buildingStyle;
   const groupRef = useRef<THREE.Group>(null);
   const [hovered, setHovered] = useState(false);
+  const gl = useThree((s) => s.gl);
+  // Set while a hover transition is still converging; the per-frame walk below
+  // is skipped entirely at rest.
+  const animating = useRef(false);
 
-  const wallTex = useMemo(
-    () => makeWindowTexture(site.domain, meta.emissive, meta.color, meta.accent),
-    [site.domain, meta.emissive, meta.color, meta.accent],
-  );
-  const wallTex2 = useMemo(
-    () => makeWindowTexture(site.domain + "-v2", meta.accent, meta.emissive, meta.color, 0.55),
-    [site.domain, meta.accent, meta.emissive, meta.color],
-  );
+  const wallTex = windowTexture(site.domain, meta.emissive, meta.color, meta.accent);
+  const wallTex2 = windowTexture(site.domain + "-v2", meta.accent, meta.emissive, meta.color, 0.55);
 
   useFrame((_, dt) => {
-    if (!groupRef.current) return;
+    const g = groupRef.current;
+    if (!g || !animating.current) return;
+    const k = 1 - Math.exp(-dt * 8); // frame-rate independent easing
+    let busy = false;
+    gl.shadowMap.needsUpdate = true; // the tower is resizing, so its shadow is too
+
     const s = hovered ? 1.07 : 1.0;
-    groupRef.current.scale.x = THREE.MathUtils.lerp(groupRef.current.scale.x, s, Math.min(1, dt * 8));
-    groupRef.current.scale.z = THREE.MathUtils.lerp(groupRef.current.scale.z, s, Math.min(1, dt * 8));
-    const ei = hovered ? 2.4 : 1.0;
-    groupRef.current.traverse((child) => {
-      if ((child as THREE.Mesh).isMesh) {
-        const mat = (child as THREE.Mesh).material;
-        if (mat instanceof THREE.MeshStandardMaterial) {
-          mat.emissiveIntensity = THREE.MathUtils.lerp(mat.emissiveIntensity, ei, Math.min(1, dt * 6));
-        }
-      }
+    g.scale.x = THREE.MathUtils.lerp(g.scale.x, s, k);
+    g.scale.z = THREE.MathUtils.lerp(g.scale.z, s, k);
+    busy = Math.abs(g.scale.x - s) > 0.001;
+
+    // Every material brightens relative to the intensity it was authored with,
+    // so an accent strip meant to burn at 3.0 stays 3× a wall at 1.0.
+    const gain = hovered ? HOVER_EMISSIVE_GAIN : 1;
+    g.traverse((child) => {
+      const mat = (child as THREE.Mesh).material;
+      if (!(mat instanceof THREE.MeshStandardMaterial)) return;
+      const base = (mat.userData.baseEmissive ??= mat.emissiveIntensity);
+      mat.emissiveIntensity = THREE.MathUtils.lerp(mat.emissiveIntensity, base * gain, k);
+      if (Math.abs(mat.emissiveIntensity - base * gain) > 0.01 * base) busy = true;
     });
+    animating.current = busy;
   });
 
-  const opacity = dimmed ? 0.3 : 1.0;
+  // Toggling `transparent` changes which shader variant a material needs, and
+  // three only recompiles when told to. Do it here so dimming takes effect on
+  // the very next frame rather than silently rendering opaque.
+  useLayoutEffect(() => {
+    groupRef.current?.traverse((child) => {
+      const mat = (child as THREE.Mesh).material;
+      if (mat instanceof THREE.Material) mat.needsUpdate = true;
+    });
+  }, [dimmed]);
+
+  // Materials are opaque unless dimmed: opaque geometry gets early-z and skips
+  // the per-frame transparent sort.
   const mat = (tex: THREE.CanvasTexture) => (
     <meshStandardMaterial
       map={tex}
@@ -125,8 +168,8 @@ export default function Building({ site, position, height, onHover, onClick, dim
       color={meta.color}
       metalness={0.4}
       roughness={0.55}
-      transparent
-      opacity={opacity}
+      transparent={dimmed}
+      opacity={dimmed ? DIM_OPACITY : 1}
     />
   );
   const accentMat = (intensity = 1.5) => (
@@ -136,13 +179,13 @@ export default function Building({ site, position, height, onHover, onClick, dim
       emissiveIntensity={intensity}
       metalness={0.5}
       roughness={0.3}
-      transparent
-      opacity={opacity}
+      transparent={dimmed}
+      opacity={dimmed ? DIM_OPACITY : 1}
     />
   );
 
-  const handleOver = (e: { stopPropagation: () => void }) => { e.stopPropagation(); setHovered(true); onHover(site); document.body.style.cursor = "pointer"; };
-  const handleOut = (e: { stopPropagation: () => void }) => { e.stopPropagation(); setHovered(false); onHover(null); document.body.style.cursor = "default"; };
+  const handleOver = (e: { stopPropagation: () => void }) => { e.stopPropagation(); animating.current = true; setHovered(true); onHover(site); document.body.style.cursor = "pointer"; };
+  const handleOut = (e: { stopPropagation: () => void }) => { e.stopPropagation(); animating.current = true; setHovered(false); onHover(null); document.body.style.cursor = "default"; };
   const handleClick = (e: { stopPropagation: () => void }) => { e.stopPropagation(); onClick(site); };
 
   return (
@@ -196,8 +239,8 @@ export default function Building({ site, position, height, onHover, onClick, dim
               emissiveIntensity={1.2}
               metalness={0.7}
               roughness={0.2}
-              transparent
-              opacity={opacity}
+              transparent={dimmed}
+              opacity={dimmed ? DIM_OPACITY : 1}
             />
           </mesh>
           <mesh position={[0, height + 0.03, 0]}>
@@ -228,11 +271,11 @@ export default function Building({ site, position, height, onHover, onClick, dim
           </mesh>
           <mesh position={[-0.45, height + 0.16, 0]}>
             <boxGeometry args={[0.6, 0.3, 0.9]} />
-            <meshStandardMaterial color="#0a0d16" emissive={meta.emissive} emissiveIntensity={0.8} transparent opacity={opacity} />
+            <meshStandardMaterial color="#0a0d16" emissive={meta.emissive} emissiveIntensity={0.8} transparent={dimmed} opacity={dimmed ? DIM_OPACITY : 1} />
           </mesh>
           <mesh position={[0.45, height + 0.16, 0]}>
             <boxGeometry args={[0.6, 0.3, 0.9]} />
-            <meshStandardMaterial color="#0a0d16" emissive={meta.emissive} emissiveIntensity={0.8} transparent opacity={opacity} />
+            <meshStandardMaterial color="#0a0d16" emissive={meta.emissive} emissiveIntensity={0.8} transparent={dimmed} opacity={dimmed ? DIM_OPACITY : 1} />
           </mesh>
         </>
       )}
@@ -299,8 +342,8 @@ export default function Building({ site, position, height, onHover, onClick, dim
               emissiveIntensity={0.7}
               metalness={0.4}
               roughness={0.6}
-              transparent
-              opacity={opacity}
+              transparent={dimmed}
+              opacity={dimmed ? DIM_OPACITY : 1}
             />
           </mesh>
           {/* Eave glow strip — bridges the body/roof seam */}
@@ -315,8 +358,8 @@ export default function Building({ site, position, height, onHover, onClick, dim
               color="#1f2937"
               emissive={meta.emissive}
               emissiveIntensity={0.4}
-              transparent
-              opacity={opacity}
+              transparent={dimmed}
+              opacity={dimmed ? DIM_OPACITY : 1}
             />
           </mesh>
         </>
@@ -327,19 +370,30 @@ export default function Building({ site, position, height, onHover, onClick, dim
         <>
           <mesh position={[0, height + 0.35, 0]}>
             <cylinderGeometry args={[0.02, 0.05, 0.7, 8]} />
-            <meshStandardMaterial color={meta.accent} emissive={meta.accent} emissiveIntensity={2} />
+            <meshStandardMaterial
+              color={meta.accent}
+              emissive={meta.accent}
+              emissiveIntensity={2}
+              transparent={dimmed}
+              opacity={dimmed ? DIM_OPACITY : 1}
+            />
           </mesh>
           <mesh position={[0, height + 0.72, 0]}>
             <sphereGeometry args={[0.06, 12, 12]} />
-            <meshBasicMaterial color={meta.accent} />
+            <meshBasicMaterial color={meta.accent} transparent={dimmed} opacity={dimmed ? DIM_OPACITY : 1} />
           </mesh>
         </>
       )}
 
-      {/* Ground glow pad (sized to stay clear of adjacent streets) */}
+      {/* Ground glow pad (sized to stay clear of adjacent streets); it fades out entirely when the tower is dimmed */}
       <mesh position={[0, 0.05, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[1.8, 1.8]} />
-        <meshBasicMaterial color={meta.emissive} transparent opacity={hovered ? 0.5 : 0.15} depthWrite={false} />
+        <meshBasicMaterial
+          color={meta.emissive}
+          transparent
+          opacity={dimmed ? 0 : hovered ? 0.5 : 0.15}
+          depthWrite={false}
+        />
       </mesh>
     </group>
   );

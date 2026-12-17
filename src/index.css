@@ -17,6 +17,34 @@ html, body, #root {
 ::-webkit-scrollbar-thumb { background: rgba(139, 92, 246, 0.4); border-radius: 3px; }
 ::-webkit-scrollbar-track { background: transparent; }
 
+/* Brand title — the treatment Titanium Gaze Museum uses for its title: a cool
+   platinum gradient sweeping through serif letterforms. The font ships with the
+   extension (SIL OFL, see assets/fonts) so nothing is fetched at runtime. */
+@font-face {
+  font-family: "Playfair Display";
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url("./assets/fonts/PlayfairDisplay-700-latin.woff2") format("woff2");
+}
+
+.font-display {
+  font-family: "Playfair Display", Georgia, "Songti SC", serif;
+}
+
+@keyframes shimmer {
+  0% { background-position: -200% center; }
+  100% { background-position: 200% center; }
+}
+.text-shimmer {
+  background: linear-gradient(90deg, #6b7686 0%, #e6ebf2 25%, #ffffff 50%, #e6ebf2 75%, #6b7686 100%);
+  background-size: 200% auto;
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  animation: shimmer 6s linear infinite;
+}
+
 /* Neon glow text */
 .glow-cyan { text-shadow: 0 0 8px rgba(34, 211, 238, 0.7), 0 0 20px rgba(34, 211, 238, 0.35); }
 .glow-pink { text-shadow: 0 0 8px rgba(236, 72, 153, 0.7), 0 0 20px rgba(236, 72, 153, 0.35); }
@@ -34,23 +62,98 @@ html, body, #root {
 }
 .fade-in { animation: fade-in 0.25s ease-out; }
 
-/* Logo: light sweep across the tile */
-@keyframes logo-sweep {
-  0%   { transform: translateX(-130%); }
-  55%, 100% { transform: translateX(130%); }
+/* ── Summary page materials ────────────────────────────────────────────── */
+
+/*
+ * A button in the brand's metal: a steel bezel around a dark face, a slow
+ * specular sweep across it, and the label in the title's platinum shimmer
+ * (text-shimmer) and serif — the way into the skyline reads as brand.
+ */
+.metal-button {
+  position: relative;
+  display: block;
+  padding: 1px;
+  border-radius: 0.75rem;
+  overflow: hidden;
+  isolation: isolate;
+  background: linear-gradient(180deg, #b6bfce 0%, #6a748b 30%, #2d3546 62%, #8893a6 100%);
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.6),
+    0 0 26px rgba(230, 235, 242, 0.10),
+    0 14px 34px rgba(0, 0, 0, 0.6);
+  transition: box-shadow 0.25s ease, filter 0.2s ease, transform 0.12s ease;
 }
-.logo-sweep {
-  background: linear-gradient(115deg, transparent 35%, rgba(255,255,255,0.55) 50%, transparent 65%);
-  transform: translateX(-130%);
-  animation: logo-sweep 5s ease-in-out infinite;
+.metal-button > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.6rem;
+  border-radius: calc(0.75rem - 1px);
+  padding: 0.72rem 1.5rem;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.07) 0%, rgba(255, 255, 255, 0) 44%, rgba(0, 0, 0, 0.32) 100%),
+    linear-gradient(180deg, #1b2233 0%, #0b0f19 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.10);
+}
+.metal-button .metal-label {
+  font-family: "Playfair Display", Georgia, "Songti SC", serif;
+  font-weight: 700;
+  font-size: 1.1rem;
+  line-height: 1.2;
+  letter-spacing: 0.015em;
+}
+/* The sweep: painted after the face (so above it), never in the way of a click. */
+.metal-button::after {
+  content: "";
+  position: absolute;
+  top: -40%;
+  bottom: -40%;
+  left: 0;
+  width: 34%;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0) 0%, rgba(255, 255, 255, 0.13) 50%, rgba(255, 255, 255, 0) 100%);
+  transform: translateX(-140%) skewX(-18deg);
+  animation: metal-sweep 5.5s ease-in-out infinite;
+  pointer-events: none;
+}
+.metal-button:hover {
+  filter: brightness(1.16);
+  box-shadow:
+    0 0 0 1px rgba(0, 0, 0, 0.6),
+    0 0 34px rgba(230, 235, 242, 0.18),
+    0 16px 38px rgba(0, 0, 0, 0.65);
+}
+.metal-button:active { transform: translateY(1px); }
+.metal-button:focus-visible { outline: 2px solid #e6ebf2; outline-offset: 3px; }
+@keyframes metal-sweep {
+  0%, 58% { transform: translateX(-140%) skewX(-18deg); }
+  100%    { transform: translateX(470%) skewX(-18deg); }
 }
 
-/* Logo: twinkling windows */
-@keyframes logo-win {
-  0%, 100% { opacity: 0.2; }
-  50%      { opacity: 1; }
+/*
+ * Deep-navy glass with a brushed sheen: the summary page's headline numbers,
+ * all three in the one material.
+ */
+.card-navy {
+  position: relative;
+  overflow: hidden;
+  border-radius: 0.75rem;
+  border: 1px solid rgba(110, 135, 180, 0.20);
+  background:
+    radial-gradient(130% 100% at 12% 0%, rgba(84, 112, 164, 0.13) 0%, rgba(84, 112, 164, 0) 62%),
+    linear-gradient(168deg, #0b1322 0%, #080f1c 54%, #060a14 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(170, 190, 230, 0.10),
+    inset 0 -10px 22px rgba(0, 0, 0, 0.30),
+    0 0 18px rgba(40, 62, 120, 0.10);
 }
-.logo-win { animation: logo-win 2.6s ease-in-out infinite; }
-.logo-win-1 { animation-delay: 0s; }
-.logo-win-2 { animation-delay: 0.7s; }
-.logo-win-3 { animation-delay: 1.4s; }
+.card-navy::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(112deg, rgba(255, 255, 255, 0) 36%, rgba(186, 200, 228, 0.045) 50%, rgba(255, 255, 255, 0) 64%);
+  pointer-events: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .metal-button::after, .text-shimmer, .pulse-ring { animation: none; }
+}

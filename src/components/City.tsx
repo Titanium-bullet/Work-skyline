@@ -1,14 +1,20 @@
 import { useMemo } from "react";
 import Building from "./Building";
-import type { SiteData } from "../data/mockData";
-import { HOUSE_THRESHOLD } from "../data/mockData";
+import Landmark from "./Landmark";
+import type { BuildingStyle, SiteData, StudioSummary } from "../data/mockData";
+import { HOUSE_THRESHOLD, displayStyle } from "../data/mockData";
+import { SLOTS } from "../data/cityLayout";
+import type { HoverTarget, Selection } from "./selection";
 
 interface CityProps {
   sites: SiteData[];
+  studio: StudioSummary;
   categoryFilter: string | null;
-  selectedSite: SiteData | null;
-  onHover: (s: SiteData | null) => void;
+  /** What the detail panel is showing, if anything. */
+  selected: Selection | null;
+  onHover: (h: HoverTarget | null) => void;
   onClick: (s: SiteData) => void;
+  onSelectLandmark: () => void;
 }
 
 function minutesToHeight(minutes: number): number {
@@ -28,62 +34,77 @@ function houseHeight(minutes: number): number {
   return 0.7 + t * 0.45; // 0.7 .. 1.15
 }
 
-/**
- * Layout: Central Park occupies the city core (±3.6), framed by ring roads at
- * ±5 then ±10. Buildings sit in the road-defined blocks (centers at ±7.5 and
- * ±2.5) so nothing overlaps a street. Slots are filled closest-to-center first
- * so the tallest towers flank the park; the two lowest "houses" land on the
- * z-axis beyond the outer ring road, reading as suburban outskirts. The grid
- * is fully mirror-symmetric across both axes.
- */
-const GRID: [number, number][] = [
-  // inner axis — tallest towers directly border the park
-  [0, -7.5], [7.5, 0], [0, 7.5], [-7.5, 0],
-  // inner edges
-  [7.5, -2.5], [7.5, 2.5], [-7.5, -2.5], [-7.5, 2.5],
-  [2.5, -7.5], [2.5, 7.5], [-2.5, -7.5], [-2.5, 7.5],
-  // inner corners
-  [7.5, 7.5], [7.5, -7.5], [-7.5, 7.5], [-7.5, -7.5],
-  // outskirts houses — beyond the outer ring road, on the z-axis
-  [0, -12.5], [0, 12.5],
-];
-
 export const CANAL_POS: [number, number] = [0, 0];
 export const PARK_POS: [number, number] = [0, 0];
 
+export interface PlacedSite {
+  site: SiteData;
+  position: [number, number, number];
+  height: number;
+  style: BuildingStyle;
+}
+
+/**
+ * Assigns every site a plot from the city plan (tallest first, nearest the
+ * park) plus its height and the style it is actually drawn as. Pure, so the
+ * camera rig can look up a tower's position without duplicating the layout
+ * rules. Sites beyond the plan's capacity are dropped rather than rendered
+ * off-grid.
+ */
+export function layoutCity(sites: SiteData[]): Map<string, PlacedSite> {
+  const sorted = [...sites].sort((a, b) => b.minutes - a.minutes);
+  const out = new Map<string, PlacedSite>();
+  sorted.slice(0, SLOTS.length).forEach((site, i) => {
+    const [px, pz] = SLOTS[i];
+    const style = displayStyle(site);
+    out.set(site.id, {
+      site,
+      position: [px, 0, pz],
+      height: style === "house" ? houseHeight(site.minutes) : minutesToHeight(site.minutes),
+      style,
+    });
+  });
+  return out;
+}
+
 export default function City({
   sites,
+  studio,
   categoryFilter,
-  selectedSite,
+  selected,
   onHover,
   onClick,
+  onSelectLandmark,
 }: CityProps) {
-  // Sort by minutes descending (tallest first)
-  const sorted = useMemo(() => [...sites].sort((a, b) => b.minutes - a.minutes), [sites]);
-
-  // Sort grid slots by distance from downtown core so tallest go to the center
-  const positions = useMemo(
-    () => [...GRID].sort((a, b) => Math.hypot(a[0], a[1]) - Math.hypot(b[0], b[1])),
-    [],
-  );
+  const placed = useMemo(() => [...layoutCity(sites).values()], [sites]);
+  // Whatever is in the spotlight — a selected tower or a category — the
+  // landmark steps back with everything else; selected itself, it is the
+  // towers that step back.
+  const landmarkSelected = selected?.kind === "landmark";
+  const landmarkDimmed = categoryFilter != null || (selected != null && !landmarkSelected);
 
   return (
     <group>
-      {sorted.map((site, i) => {
-        const [px, pz] = positions[i];
-        const isHouse = site.minutes < HOUSE_THRESHOLD;
-        const height = isHouse ? houseHeight(site.minutes) : minutesToHeight(site.minutes);
-        const effSite = isHouse ? { ...site, buildingStyle: "house" as const } : site;
+      <Landmark
+        studio={studio}
+        dimmed={landmarkDimmed}
+        selected={landmarkSelected}
+        onHover={(hovering) => onHover(hovering ? { kind: "landmark" } : null)}
+        onClick={onSelectLandmark}
+      />
+      {placed.map(({ site, position, height, style }) => {
+        const effSite = style === site.buildingStyle ? site : { ...site, buildingStyle: style };
         const dimmed =
           (categoryFilter != null && site.category !== categoryFilter) ||
-          (selectedSite != null && selectedSite.id !== site.id);
+          (selected?.kind === "site" && selected.site.id !== site.id) ||
+          landmarkSelected;
         return (
           <Building
             key={site.id}
             site={effSite}
-            position={[px, 0, pz]}
+            position={position}
             height={height}
-            onHover={onHover}
+            onHover={(s) => onHover(s ? { kind: "site", site: s } : null)}
             onClick={onClick}
             dimmed={dimmed}
           />
